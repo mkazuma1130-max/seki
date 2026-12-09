@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>席決めアプリ</title>
+<meta name="claude:search" content="忘年会や宴会で使う席決め抽選アプリ。テーブル数・テーブル名・座席数を設定し、参加者名を入力して、名前で検索して1人ずつ選び、テーブルを抽選します。席はテーブルごとに1番から順に埋まります。紅白の祝いの色で、円卓のまわりに席が並ぶ図で結果が見られます。席替え、くじ引き、座席抽選ツール。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 忘年会の幹事が片手で回せる、明るく落ち着いた道具
+   IDEA: 宴会場の座席表と福引のガラポン — 円卓のまわりに席が灯る
+   PICTURE: 円卓と席の図そのもの。抽選中は空席が順に光り、当たり席で止まる
+   COLOUR and TYPE: 紅白（紅 #c8102e が主、白地）、松の緑を差し色。Zen Kaku Gothic New
+   LAYOUT: 紅の帯にタイトルとステップ、下に1カラムの作業面。抽選画面は左に操作、右に卓 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#170b0e);--ink:light-dark(#1d1416,#f6eef0);--mute:light-dark(#6d5a5e,#b9a6aa);--line:light-dark(#ecd9dc,#3d262c);--card:light-dark(#ffffff,#22121600);--soft:light-dark(#fbeff0,#2a161b);--red:light-dark(#c8102e,#e5475f);--redd:light-dark(#9c0b22,#c8102e);--pine:light-dark(#17634a,#58c095);--on:#ffffff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.15;margin:0;text-wrap:balance}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 16px;font-weight:700}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--pine);outline-offset:2px}
+.pri{background:var(--red);border-color:var(--red);color:var(--on)}
+.pri:hover:not(:disabled){background:var(--redd)}
+input,textarea{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg);width:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--red);color:var(--on);padding:22px max(5vw,16px) 0;background-image:radial-gradient(circle at 0 100%,transparent 18px,rgba(255,255,255,.07) 19px 21px,transparent 22px),radial-gradient(circle at 100% 100%,transparent 18px,rgba(255,255,255,.07) 19px 21px,transparent 22px);background-size:44px 22px}
+.top .in{max-width:1240px;margin:0 auto}
+.top .row{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.top h1{font-size:clamp(32px,6vw,48px);font-weight:900;letter-spacing:.04em}
+.top p{margin:4px 0 0;opacity:.9}
+.top .reset{background:transparent;color:var(--on);border-color:rgba(255,255,255,.5);font-weight:500}
+.steps{display:flex;gap:4px;margin-top:20px;overflow-x:auto;list-style:none;padding:0}
+.steps li{flex:1 0 auto;padding:10px 14px;border-radius:12px 12px 0 0;background:rgba(255,255,255,.14);font-size:14px;white-space:nowrap}
+.steps li b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.25);margin-right:6px;font-size:13px}
+.steps li.on{background:var(--bg);color:var(--ink);font-weight:700}
+.steps li.on b{background:var(--red);color:var(--on)}
+.steps li.done{opacity:.85}
+</style>
+<header class="top"><div class="in">
+  <div class="row">
+    <div><h1>席決め</h1><p>テーブルを決めて、参加者を入れて、1人ずつ席を抽選</p></div>
+    <button class="reset" data-act="resetAll">最初からやり直す</button>
+  </div>
+  <ol class="steps" id="steps"></ol>
+</div></header>
+
+<style>
+main{max-width:1240px;margin:0 auto;padding:28px max(5vw,16px) 64px}
+.lead{font-size:clamp(24px,3.4vw,32px);font-weight:900;margin-bottom:6px}
+.sub{color:var(--mute);margin:0 0 22px}
+.nav{display:flex;gap:10px;justify-content:space-between;margin-top:28px;flex-wrap:wrap}
+.nav .pri{min-width:180px}
+.err{color:var(--red);font-weight:700;margin:12px 0 0;min-height:1.6em}
+.big-num{display:flex;align-items:center;gap:10px}
+.big-num input{width:120px;text-align:center;font-size:40px;font-weight:900;min-height:72px}
+.big-num button{width:60px;height:60px;font-size:28px;padding:0}
+.total{position:sticky;top:0;z-index:3;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:12px 18px;margin-bottom:16px}
+.total strong{font-size:clamp(32px,5vw,44px);color:var(--red);font-weight:900;line-height:1}
+.trows{display:grid;gap:10px}
+.trow{display:grid;grid-template-columns:5.5em minmax(0,1fr) auto;gap:12px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+.trow .no{color:var(--mute);font-size:14px}
+.trow label{font-size:13px;color:var(--mute);display:block}
+.stepper{display:flex;align-items:center;gap:6px}
+.stepper input{width:70px;text-align:center;font-weight:700}
+.stepper button{width:44px;padding:0;font-size:20px}
+@media(max-width:600px){.trow{grid-template-columns:minmax(0,1fr) auto}.trow .no{grid-column:1/-1}}
+.names{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.nm{display:flex;align-items:center;gap:8px}
+.nm span{width:2.4em;text-align:right;color:var(--mute);font-size:14px;flex:none;font-variant-numeric:tabular-nums}
+.nm input.empty{background:var(--soft)}
+details.paste{margin:0 0 18px;border:1px dashed var(--line);border-radius:14px;padding:10px 16px}
+details.paste summary{cursor:pointer;font-weight:700;min-height:28px}
+details.paste textarea{min-height:140px;margin:10px 0}
+</style>
+<main id="app"></main>
+
+<style>
+.draw{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:860px){.draw{grid-template-columns:minmax(0,1fr)}}
+.panel{border:1px solid var(--line);border-radius:16px;padding:16px}
+.side{display:grid;gap:16px;position:sticky;top:12px}
+@media(max-width:860px){.side{position:static}}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stats div{background:var(--soft);border-radius:12px;padding:8px 12px;font-size:13px;color:var(--mute)}
+.stats b{display:block;font-size:24px;color:var(--ink);font-variant-numeric:tabular-nums}
+.warn{background:var(--soft);border-left:4px solid var(--red);padding:8px 12px;border-radius:8px;font-size:14px}
+.result{text-align:center;padding:18px 12px;border-radius:16px;background:var(--red);color:var(--on)}
+.result .who{font-size:20px;font-weight:700}
+.result .seat{font-size:clamp(36px,6vw,52px);font-weight:900;line-height:1.1;margin:4px 0}
+.result.idle{background:var(--soft);color:var(--mute)}
+.result.pop{animation:pop .45s ease-out}
+@keyframes pop{0%{transform:scale(.9)}60%{transform:scale(1.04)}100%{transform:scale(1)}}
+.go{width:100%;min-height:60px;font-size:20px}
+.plist{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;max-height:46vh;overflow:auto}
+.plist li{display:flex;gap:6px;align-items:center}
+.plist .pick{flex:1;text-align:left;font-weight:500;display:flex;justify-content:space-between;align-items:center;gap:8px}
+@media(max-width:600px){.steps li{padding:8px 10px;font-size:13px}}
+.plist .pick.sel{background:var(--pine);border-color:var(--pine);color:var(--on);font-weight:700}
+.plist .pick.done{background:var(--soft);color:var(--mute);border-style:dashed}
+.plist .pick small{font-variant-numeric:tabular-nums;white-space:nowrap}
+.search{position:relative;margin-top:10px}
+.search input{padding-right:52px}
+.search span{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--mute);pointer-events:none}
+.x{width:44px;padding:0;color:var(--mute);font-weight:400}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ph h3{font-size:17px}
+.tabs{display:flex;gap:6px}
+.tabs button{min-height:36px;padding:0 10px;font-size:13px;font-weight:500}
+.tabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tables{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.tcard{border:1px solid var(--line);border-radius:16px;padding:14px}
+.tcard .hd{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tcard h3{font-size:22px;font-weight:900}
+.tcard h3 small{font-size:13px;color:var(--mute);font-weight:500;margin-left:6px}
+.ring{position:relative;width:100%;aspect-ratio:1;max-width:260px;margin:8px auto}
+.disk{position:absolute;inset:22%;border-radius:50%;background:radial-gradient(circle at 35% 30%,light-dark(#fff,#3a2228),var(--soft) 70%);border:2px solid var(--line);display:grid;place-items:center;font-size:clamp(28px,4vw,40px);font-weight:900;color:var(--red);box-shadow:0 8px 18px -10px rgba(0,0,0,.35)}
+.st{position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;border:2px solid var(--line);background:var(--bg);transition:transform .08s,background .08s}
+.st.f{background:var(--pine);border-color:var(--pine);color:var(--on)}
+.st.hit{background:var(--red);border-color:var(--red);color:var(--on);transform:scale(1.35);z-index:2}
+.tcard{transition:background .08s,border-color .08s,transform .08s}
+.tcard.spin{background:light-dark(#ffe3e7,#4a1621);border-color:var(--red);transform:scale(1.02)}
+.tcard.hit{border:2px solid var(--red)}
+.grid-seats{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.grid-seats .st{position:static;margin:0}
+.who-list{list-style:none;padding:0;margin:6px 0 0;font-size:14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 10px}
+.who-list li{display:flex;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who-list li b{color:var(--pine);width:1.8em;text-align:right;flex:none;font-variant-numeric:tabular-nums}
+.who-list li.e{color:var(--mute)}
+.mini{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--mute)}
+.mini button{width:36px;min-height:36px;padding:0;font-size:18px}
+.copy{margin-top:20px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.copy textarea{min-height:160px;margin-top:8px}
+</style>
+
+<style>
+.dlg{position:fixed;inset:0;background:rgba(20,6,10,.55);display:none;place-items:center;padding:16px;z-index:20}
+.dlg.open{display:grid}
+.dlg .box{background:var(--bg);border-radius:18px;padding:22px;max-width:420px;width:100%;box-shadow:0 20px 50px -20px rgba(0,0,0,.5)}
+.dlg p{margin:0 0 18px;font-weight:500;white-space:pre-line}
+.dlg .b{display:flex;gap:10px;justify-content:flex-end}
+</style>
+<div class="dlg" id="dlg" role="dialog" aria-modal="true"><div class="box"><p id="dlgMsg"></p><div class="b"><button id="dlgNo">キャンセル</button><button class="pri" id="dlgOk">OK</button></div></div></div>
+
+<script>
+{
+const KEY='seatApp.v1';
+const ABC='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const STEPS=['テーブル数','テーブル設定','参加者','席抽選'];
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fresh=()=>({step:1,count:4,tables:[],names:[],lot:null,sel:null,view:'todo',msg:'',q:''});
+let S=fresh();
+try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&v.step)S=Object.assign(fresh(),v)}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const app=document.getElementById('app');
+const total=()=>S.tables.reduce((a,t)=>a+(+t.seats||0),0);
+const rnd=n=>{try{const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n}catch(e){return Math.floor(Math.random()*n)}};
+let busy=false;
+
+/* ダイアログ */
+const dlg=document.getElementById('dlg');
+function ask(msg,ok='OK',cancel=true){return new Promise(res=>{
+  document.getElementById('dlgMsg').textContent=msg;
+  const okB=document.getElementById('dlgOk'),noB=document.getElementById('dlgNo');
+  okB.textContent=ok;noB.style.display=cancel?'':'none';
+  dlg.classList.add('open');okB.focus();
+  const done=v=>{dlg.classList.remove('open');okB.onclick=noB.onclick=null;res(v)};
+  okB.onclick=()=>done(true);noB.onclick=()=>done(false);
+})}
+
+function syncTables(){
+  const n=Math.max(1,Math.min(26,+S.count||1));S.count=n;
+  for(let i=S.tables.length;i<n;i++)S.tables.push({name:ABC[i],seats:6});
+  S.tables.length=n;
+}
+function syncNames(){const n=total();while(S.names.length<n)S.names.push('');S.names.length=n}
+
+function renderSteps(){
+  document.getElementById('steps').innerHTML=STEPS.map((s,i)=>`<li class="${i+1===S.step?'on':i+1<S.step?'done':''}"><b>${i+1}</b>${s}</li>`).join('');
+}
+
+function render(){
+  renderSteps();
+  if(S.step===4&&S.lot)pack();
+  const f=[null,v1,v2,v3,v4][S.step];app.innerHTML=f();if(S.step===4)refreshList();save();
+}
+/* 席は1番から詰める：参加者を外したり席を減らしても番号に穴をあけない */
+function pack(){S.lot.tables.forEach(t=>{const ids=t.seats.filter(s=>s.pid!==null).map(s=>s.pid);t.seats=t.seats.map((_,k)=>({no:k+1,pid:k<ids.length?ids[k]:null}))})}
+function refreshList(){const w=document.getElementById('plwrap');if(w)w.innerHTML=plistHTML()}
+
+function v1(){return `
+  <h2 class="lead">テーブルはいくつ？</h2>
+  <p class="sub">1〜26卓まで設定できます。テーブル名は次の画面で変えられます（初期値は A〜Z）。</p>
+  <div class="big-num">
+    <button data-act="cnt" data-d="-1" aria-label="減らす">−</button>
+    <input id="count" type="number" inputmode="numeric" min="1" max="26" value="${S.count}" aria-label="テーブル数">
+    <button data-act="cnt" data-d="1" aria-label="増やす">＋</button>
+    <span>卓</span>
+  </div>
+  <p class="err" id="err"></p>
+  <div class="nav"><span></span><button class="pri" data-act="go" data-s="2">テーブル設定へ</button></div>`}
+
+function v2(){syncTables();return `
+  <h2 class="lead">テーブル名と座席数</h2>
+  <p class="sub">各テーブルの名前と席の数を入れてください。</p>
+  <div class="total">座席の総数 <strong id="tot">${total()}</strong> 席 <span style="color:var(--mute)">／ ${S.tables.length}卓</span></div>
+  <div class="trows">${S.tables.map((t,i)=>`
+    <div class="trow">
+      <span class="no">テーブル${i+1}</span>
+      <div><label for="tn${i}">テーブル名</label><input id="tn${i}" data-f="tname" data-i="${i}" maxlength="12" value="${esc(t.name)}"></div>
+      <div><label for="ts${i}">座席数</label><div class="stepper">
+        <button data-act="seat" data-i="${i}" data-d="-1" aria-label="${esc(t.name)}の席を減らす">−</button>
+        <input id="ts${i}" type="number" inputmode="numeric" min="1" max="99" data-f="tseats" data-i="${i}" value="${t.seats}">
+        <button data-act="seat" data-i="${i}" data-d="1" aria-label="${esc(t.name)}の席を増やす">＋</button></div></div>
+    </div>`).join('')}</div>
+  <p class="err" id="err"></p>
+  <div class="nav"><button data-act="go" data-s="1">戻る</button><button class="pri" data-act="go" data-s="3">参加者の入力へ</button></div>`}
+
+function v3(){syncNames();const n=S.names.length,filled=S.names.filter(x=>x.trim()).length;return `
+  <h2 class="lead">参加者の名前</h2>
+  <p class="sub">座席の総数と同じ <b>${n}人</b> を入力してください（氏名のみ）。</p>
+  <div class="total">入力済み <strong id="filled">${filled}</strong> / ${n} 人</div>
+  <details class="paste"><summary>名前をまとめて貼り付ける</summary>
+    <textarea id="bulk" placeholder="1行に1人ずつ。Excel の列からそのまま貼り付けできます"></textarea>
+    <button data-act="bulk">上から順に反映する</button></details>
+  <div class="names">${S.names.map((v,i)=>`<label class="nm"><span>${i+1}</span><input data-f="pname" data-i="${i}" maxlength="30" value="${esc(v)}" class="${v.trim()?'':'empty'}" aria-label="参加者${i+1}"></label>`).join('')}</div>
+  <p class="err" id="err"></p>
+  <div class="nav"><button data-act="go" data-s="2">戻る</button><button class="pri" data-act="go" data-s="4">席抽選をはじめる</button></div>`}
+
+function startLot(){
+  S.lot={tables:S.tables.map(t=>({name:t.name.trim(),seats:Array.from({length:+t.seats},(_,k)=>({no:k+1,pid:null}))})),
+    people:S.names.map((n,i)=>({id:i,name:n.trim()})),last:null};
+  S.sel=null;S.view='todo';
+}
+const seatOf=pid=>{for(let t=0;t<S.lot.tables.length;t++)for(const s of S.lot.tables[t].seats)if(s.pid===pid)return{t,no:s.no};return null};
+const pname=pid=>(S.lot.people.find(p=>p.id===pid)||{}).name||'';
+const empties=()=>{const a=[];S.lot.tables.forEach((t,ti)=>t.seats.forEach(s=>{if(s.pid===null)a.push({t:ti,no:s.no})}));return a};
+
+function v4(){
+  const L=S.lot,emp=empties().length,seats=L.tables.reduce((a,t)=>a+t.seats.length,0);
+  const todo=L.people.filter(p=>!seatOf(p.id)),done=L.people.length-todo.length;
+  const last=L.last&&seatOf(L.last.pid);
+  const res=last?`<div class="result ${S.justDrew?'pop':''}" aria-live="polite"><div class="who">${esc(pname(L.last.pid))} さんは</div><div class="seat">${esc(L.tables[last.t].name)}</div><div>テーブルです！（${last.no}番目）</div></div>`
+    :`<div class="result idle" aria-live="polite"><div class="who">参加者を選んで</div><div class="seat" style="font-size:28px">抽選ボタンを押す</div></div>`;
+  S.justDrew=false;
+  const warn=todo.length>emp?`<div class="warn">空席（${emp}）が未抽選の人数（${todo.length}）より少ないです。席を増やすか参加者を減らしてください。</div>`:'';
+  return `
+  <div class="draw">
+    <div class="side">
+      ${res}
+      <button class="pri go" data-act="draw" ${S.sel===null||!emp||busy?'disabled':''}>${S.sel!==null?esc(pname(S.sel))+' さんの席を抽選':'席を抽選する'}</button>
+      ${todo.length&&!emp?'':''}
+      <div class="stats"><div>未抽選<b>${todo.length}人</b></div><div>空席<b>${emp}席</b></div><div>抽選済み<b>${done}人</b></div><div>総座席<b>${seats}席</b></div></div>
+      ${warn}
+      <div class="panel">
+        <div class="ph"><h3>参加者</h3><div class="tabs"><button class="${S.view==='todo'?'on':''}" data-act="view" data-v="todo">未抽選</button><button class="${S.view==='all'?'on':''}" data-act="view" data-v="all">全員</button></div></div>
+        <div class="search"><input id="pq" type="search" placeholder="名前で検索" aria-label="参加者を名前で検索" value="${esc(S.q)}" autocomplete="off"><span id="pqn"></span></div>
+        <div id="plwrap">${plistHTML()}</div>
+      </div>
+    </div>
+    <div>
+      <div class="tables">${L.tables.map((t,ti)=>tableCard(t,ti)).join('')}</div>
+      <div class="copy">
+        <button data-act="copy">結果をコピー</button>
+        <button data-act="redo">抽選をやり直す</button>
+        <button data-act="go" data-s="3">参加者の入力に戻る</button>
+        <span id="copied" style="color:var(--pine);font-weight:700"></span>
+      </div>
+      <div id="copyBox"></div>
+    </div>
+  </div>`;
+}
+
+/* 検索：全角半角・大小文字・カタカナ/ひらがな・空白の違いを無視 */
+const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));
+function filtered(){
+  const L=S.lot,base=S.view==='todo'?L.people.filter(p=>!seatOf(p.id)):L.people,q=norm(S.q);
+  return {base,list:q?base.filter(p=>norm(p.name).includes(q)):base};
+}
+function plistHTML(){
+  const L=S.lot,{base,list}=filtered();
+  const n=document.getElementById('pqn');if(n)n.textContent=S.q?`${list.length}件`:'';
+  if(!list.length)return `<p class="sub" style="margin:12px 0 0">${S.q&&base.length?`「${esc(S.q)}」に一致する参加者はいません`:L.people.length?'全員の席が決まりました 🎉':'参加者がいません'}</p>`;
+  return `<ul class="plist">${list.map(p=>{const s=seatOf(p.id);return `<li>
+    <button class="pick ${s?'done':''} ${S.sel===p.id?'sel':''}" data-act="sel" data-p="${p.id}" ${s?'disabled':''}><span>${esc(p.name)}</span>${s?`<small>${esc(L.tables[s.t].name)}-${s.no}</small>`:''}</button>
+    <button class="x" data-act="delp" data-p="${p.id}" aria-label="${esc(p.name)}を削除" title="参加者から外す">✕</button></li>`}).join('')}</ul>`;
+}
+
+function tableCard(t,ti){
+  const n=t.seats.length,hasEmpty=t.seats.some(s=>s.pid===null);
+  const lastHit=S.lot.last&&seatOf(S.lot.last.pid);
+  const dot=(s,style='')=>`<span class="st ${s.pid!==null?'f':''} ${lastHit&&lastHit.t===ti&&lastHit.no===s.no?'hit':''}" id="s-${ti}-${s.no}" style="${style}" title="${s.pid!==null?esc(pname(s.pid)):'空席'}">${s.no}</span>`;
+  let pic;
+  if(n<=20){
+    const r=n<=6?36:n<=12?40:42;
+    pic=`<div class="ring"><div class="disk">${esc(t.name)}</div>${t.seats.map((s,k)=>{const a=-Math.PI/2+2*Math.PI*k/Math.max(n,1);return dot(s,`left:${(50+r*Math.cos(a)).toFixed(2)}%;top:${(50+r*Math.sin(a)).toFixed(2)}%`)}).join('')}</div>`;
+  }else pic=`<div class="grid-seats">${t.seats.map(s=>dot(s)).join('')}</div>`;
+  return `<div class="tcard ${lastHit&&lastHit.t===ti?'hit':''}" id="t-${ti}">
+    <div class="hd"><h3>${esc(t.name)}<small>${n}席</small></h3>
+      <div class="mini">席<button data-act="tminus" data-t="${ti}" ${hasEmpty&&n>0?'':'disabled'} aria-label="${esc(t.name)}の空席を1つ減らす" title="空席を1つ減らす">−</button><button data-act="tplus" data-t="${ti}" aria-label="${esc(t.name)}に席を1つ追加">＋</button></div></div>
+    ${pic}
+    <ul class="who-list">${t.seats.map(s=>`<li class="${s.pid===null?'e':''}"><b>${s.no}</b>${s.pid===null?'空席':esc(pname(s.pid))}</li>`).join('')}</ul>
+  </div>`;
+}
+
+function resultText(){return S.lot.tables.map(t=>`【${t.name}】\n`+t.seats.map(s=>`${s.no} ${s.pid===null?'（空席）':pname(s.pid)}`).join('\n')).join('\n\n')}
+
+async function draw(){
+  if(busy||S.sel===null)return;
+  const E=empties();if(!E.length)return;
+  busy=true;const pid=S.sel;
+  /* テーブルを空席数に比例した確率で抽選し、そのテーブルの若い番号の空席から順に座る */
+  const pickT=E[rnd(E.length)].t;
+  app.querySelector('[data-act=draw]').disabled=true;
+  if(!reduce&&new Set(E.map(e=>e.t)).size>1){
+    let d=60,el=null,prev=-1;const end=performance.now()+1500;
+    while(performance.now()<end){
+      if(el)el.classList.remove('spin');
+      let t;do{t=E[rnd(E.length)].t}while(t===prev&&new Set(E.map(e=>e.t)).size>1);prev=t;
+      el=document.getElementById(`t-${t}`);if(el)el.classList.add('spin');
+      await new Promise(r=>setTimeout(r,d));d=Math.min(d*1.08,220);
+    }
+    if(el)el.classList.remove('spin');
+  }
+  S.lot.tables[pickT].seats.find(s=>s.pid===null).pid=pid;
+  S.lot.last={pid};S.sel=null;S.q='';S.justDrew=true;busy=false;render();
+}
+
+/* 入力 */
+app.addEventListener('input',e=>{
+  const el=e.target,f=el.dataset.f,i=+el.dataset.i;
+  if(el.id==='count'){S.count=el.value;save();return}
+  if(el.id==='pq'){S.q=el.value;refreshList();return}
+  if(f==='tname')S.tables[i].name=el.value;
+  if(f==='tseats'){S.tables[i].seats=Math.max(0,Math.min(99,parseInt(el.value)||0));document.getElementById('tot').textContent=total()}
+  if(f==='pname'){S.names[i]=el.value;el.classList.toggle('empty',!el.value.trim());document.getElementById('filled').textContent=S.names.filter(x=>x.trim()).length}
+  save();
+});
+app.addEventListener('keydown',e=>{
+  if(e.target.id==='pq'){
+    if(e.key==='Enter'){e.preventDefault();const p=filtered().list.find(p=>!seatOf(p.id));if(p){S.sel=p.id;render();const d=app.querySelector('[data-act=draw]');if(d)d.focus()}}
+    if(e.key==='Escape'){S.q='';e.target.value='';refreshList()}
+    return}
+  if(e.key==='Enter'&&e.target.tagName==='INPUT'){const b=app.querySelector('.nav .pri');if(b)b.click()}});
+
+const err=m=>{const e=document.getElementById('err');if(e)e.textContent=m};
+
+async function go(to){
+  if(to===2){const n=parseInt(S.count);if(!(n>=1&&n<=26))return err('テーブル数は1〜26で入力してください');S.count=n;syncTables()}
+  if(to===3&&S.step===2){
+    const names=S.tables.map(t=>t.name.trim());
+    if(names.some(x=>!x))return err('テーブル名が空の卓があります');
+    if(new Set(names).size!==names.length)return err('同じテーブル名があります');
+    if(S.tables.some(t=>!(t.seats>=1)))return err('座席数は1以上にしてください');
+  }
+  if(to===4){
+    syncNames();const empty=S.names.findIndex(x=>!x.trim());
+    if(empty>=0){err(`${empty+1}番目の名前が空です（座席の総数分入力してください）`);const el=app.querySelector(`[data-i="${empty}"]`);if(el)el.focus();return}
+    if(S.lot&&S.lot.tables.some(t=>t.seats.some(s=>s.pid!==null))){
+      if(!await ask('入力内容で抽選をやり直します。\nこれまでの抽選結果は消えます。よろしいですか？','やり直す'))return;
+    }
+    startLot();
+  }
+  S.step=to;render();scrollTo({top:0});
+}
+
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-act]');if(!b||busy)return;
+  const a=b.dataset.act;
+  if(a==='resetAll'){if(await ask('すべての入力と抽選結果を消して最初に戻ります。よろしいですか？','最初に戻る')){S=fresh();render()}return}
+  if(a==='go')return go(+b.dataset.s);
+  if(a==='cnt'){S.count=Math.max(1,Math.min(26,(parseInt(S.count)||0)+(+b.dataset.d)));document.getElementById('count').value=S.count;save();return}
+  if(a==='seat'){const t=S.tables[+b.dataset.i];t.seats=Math.max(1,Math.min(99,(+t.seats||0)+(+b.dataset.d)));render();return}
+  if(a==='bulk'){const lines=document.getElementById('bulk').value.split(/\r?\n/).map(s=>s.split('\t')[0].trim()).filter(Boolean);
+    lines.slice(0,S.names.length).forEach((n,i)=>S.names[i]=n);render();
+    if(lines.length>S.names.length)err(`${lines.length}人分ありましたが、座席数の${S.names.length}人までを反映しました`);
+    else if(lines.length<S.names.length)err(`${lines.length}人分を反映しました。残り${S.names.length-lines.length}人を入力してください`);
+    return}
+  if(a==='view'){S.view=b.dataset.v;render();return}
+  if(a==='sel'){const p=+b.dataset.p;S.sel=S.sel===p?null:p;render();const d=app.querySelector('[data-act=draw]');if(d&&S.sel!==null&&innerWidth<860)d.scrollIntoView({block:'center',behavior:reduce?'auto':'smooth'});return}
+  if(a==='draw')return draw();
+  if(a==='delp'){const p=+b.dataset.p,s=seatOf(p);
+    if(!await ask(`${pname(p)} さんを参加者から外しますか？${s?'\n（座っていた席は空席に戻ります）':''}`,'外す'))return;
+    if(s)S.lot.tables[s.t].seats.find(x=>x.no===s.no).pid=null;
+    S.lot.people=S.lot.people.filter(x=>x.id!==p);if(S.sel===p)S.sel=null;if(S.lot.last&&S.lot.last.pid===p)S.lot.last=null;render();return}
+  if(a==='tminus'){const t=S.lot.tables[+b.dataset.t];for(let k=t.seats.length-1;k>=0;k--)if(t.seats[k].pid===null){t.seats.splice(k,1);break}render();return}
+  if(a==='tplus'){const t=S.lot.tables[+b.dataset.t];t.seats.push({no:t.seats.reduce((m,s)=>Math.max(m,s.no),0)+1,pid:null});render();return}
+  if(a==='redo'){if(await ask('全員の抽選結果を消して、抽選をはじめからやり直しますか？\n（席数・参加者の変更はそのまま残ります）','やり直す')){S.lot.tables.forEach(t=>t.seats.forEach(s=>s.pid=null));S.lot.last=null;S.sel=null;render()}return}
+  if(a==='copy'){const txt=resultText();
+    try{await navigator.clipboard.writeText(txt);document.getElementById('copied').textContent='コピーしました'}
+    catch(x){document.getElementById('copyBox').innerHTML=`<textarea readonly>${esc(txt)}</textarea>`;const t=app.querySelector('#copyBox textarea');t.select()}
+    return}
+});
+
+if(S.step===4&&!S.lot)S.step=3;
+render();
+}
+</script>
+</body>
+</html>
