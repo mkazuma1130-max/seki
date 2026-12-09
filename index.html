@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>席決めアプリ</title>
-<meta name="claude:search" content="忘年会や宴会で使う席決め抽選アプリ。テーブル数・テーブル名・座席数を設定し、参加者名を入力して、名前で検索して1人ずつ選び、テーブルを抽選します。席はテーブルごとに1番から順に埋まります。紅白の祝いの色で、円卓のまわりに席が並ぶ図で結果が見られます。席替え、くじ引き、座席抽選ツール。">
+<meta name="claude:search" content="忘年会や宴会で使う席決め抽選アプリ。テーブル数・テーブル名・座席数を設定し、参加者名を入力して、名前で検索して1人ずつ選び、テーブルを抽選します。席はテーブルごとに1番から順に埋まります。名前の自動入力や、抽選中の参加者追加もできます。紅白の祝いの色で、円卓のまわりに席が並ぶ図で結果が見られます。席替え、くじ引き、座席抽選ツール。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -109,6 +109,9 @@ details.paste textarea{min-height:140px;margin:10px 0}
 .plist .pick small{font-variant-numeric:tabular-nums;white-space:nowrap}
 .search{position:relative;margin-top:10px}
 .search input{padding-right:52px}
+.addp{display:flex;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.addp button{flex:none}
+.added{margin:6px 0 0;font-size:13px;color:var(--pine);font-weight:700}
 .search span{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--mute);pointer-events:none}
 .x{width:44px;padding:0;color:var(--mute);font-weight:400}
 .ph{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -191,7 +194,7 @@ function renderSteps(){
 function render(){
   renderSteps();
   if(S.step===4&&S.lot)pack();
-  const f=[null,v1,v2,v3,v4][S.step];app.innerHTML=f();if(S.step===4)refreshList();save();
+  const f=[null,v1,v2,v3,v4][S.step];app.innerHTML=f();S.added='';if(S.step===4)refreshList();save();
 }
 /* 席は1番から詰める：参加者を外したり席を減らしても番号に穴をあけない */
 function pack(){S.lot.tables.forEach(t=>{const ids=t.seats.filter(s=>s.pid!==null).map(s=>s.pid);t.seats=t.seats.map((_,k)=>({no:k+1,pid:k<ids.length?ids[k]:null}))})}
@@ -227,8 +230,9 @@ function v2(){syncTables();return `
 
 function v3(){syncNames();const n=S.names.length,filled=S.names.filter(x=>x.trim()).length;return `
   <h2 class="lead">参加者の名前</h2>
-  <p class="sub">座席の総数と同じ <b>${n}人</b> を入力してください（氏名のみ）。</p>
-  <div class="total">入力済み <strong id="filled">${filled}</strong> / ${n} 人</div>
+  <p class="sub">座席の総数と同じ <b>${n}人</b> を入力してください（氏名のみ）。名前を省略する場合は「空欄を自動で埋める」を押すと「参加者1、参加者2…」が入ります。</p>
+  <div class="total">入力済み <strong id="filled">${filled}</strong> / ${n} 人
+    <button data-act="autofill" style="margin-left:auto">空欄を自動で埋める</button></div>
   <details class="paste"><summary>名前をまとめて貼り付ける</summary>
     <textarea id="bulk" placeholder="1行に1人ずつ。Excel の列からそのまま貼り付けできます"></textarea>
     <button data-act="bulk">上から順に反映する</button></details>
@@ -265,6 +269,8 @@ function v4(){
         <div class="ph"><h3>参加者</h3><div class="tabs"><button class="${S.view==='todo'?'on':''}" data-act="view" data-v="todo">未抽選</button><button class="${S.view==='all'?'on':''}" data-act="view" data-v="all">全員</button></div></div>
         <div class="search"><input id="pq" type="search" placeholder="名前で検索" aria-label="参加者を名前で検索" value="${esc(S.q)}" autocomplete="off"><span id="pqn"></span></div>
         <div id="plwrap">${plistHTML()}</div>
+        <div class="addp"><input id="pa" maxlength="30" placeholder="氏名を入力して追加" aria-label="追加する参加者の氏名" autocomplete="off"><button data-act="addp">追加</button></div>
+        ${S.added?`<p class="added">${esc(S.added)} さんを追加しました</p>`:''}
       </div>
     </div>
     <div>
@@ -346,11 +352,28 @@ app.addEventListener('input',e=>{
   save();
 });
 app.addEventListener('keydown',e=>{
+  if(e.target.id==='pa'){if(e.key==='Enter'&&!e.isComposing){e.preventDefault();addPerson()}return}
   if(e.target.id==='pq'){
     if(e.key==='Enter'){e.preventDefault();const p=filtered().list.find(p=>!seatOf(p.id));if(p){S.sel=p.id;render();const d=app.querySelector('[data-act=draw]');if(d)d.focus()}}
     if(e.key==='Escape'){S.q='';e.target.value='';refreshList()}
     return}
   if(e.key==='Enter'&&e.target.tagName==='INPUT'){const b=app.querySelector('.nav .pri');if(b)b.click()}});
+
+/* 空欄を「参加者1、参加者2…」で上から順に埋める（すでにある名前とは重ならない番号を使う） */
+function autofill(){
+  const used=new Set(S.names.map(x=>x.trim()).filter(Boolean));let k=1,c=0;
+  S.names=S.names.map(x=>{if(x.trim())return x;while(used.has('参加者'+k))k++;used.add('参加者'+k);c++;return '参加者'+(k++)});
+  return c;
+}
+async function addPerson(){
+  const el=document.getElementById('pa');if(!el)return;
+  const name=el.value.trim();
+  if(!name){el.focus();return}
+  if(S.lot.people.some(p=>p.name===name)&&!await ask(`「${name}」さんはすでに参加者にいます。\n同じ名前で追加しますか？`,'追加する'))return;
+  const id=S.lot.people.reduce((m,p)=>Math.max(m,p.id),-1)+1;
+  S.lot.people.push({id,name});S.added=name;S.view='todo';S.q='';render();
+  const n=document.getElementById('pa');if(n)n.focus();
+}
 
 const err=m=>{const e=document.getElementById('err');if(e)e.textContent=m};
 
@@ -364,7 +387,11 @@ async function go(to){
   }
   if(to===4){
     syncNames();const empty=S.names.findIndex(x=>!x.trim());
-    if(empty>=0){err(`${empty+1}番目の名前が空です（座席の総数分入力してください）`);const el=app.querySelector(`[data-i="${empty}"]`);if(el)el.focus();return}
+    if(empty>=0){
+      const cnt=S.names.filter(x=>!x.trim()).length;
+      if(!await ask(`名前が空欄の人が ${cnt}人 います。\n「参加者1、参加者2…」で自動的に埋めて抽選に進みますか？`,'埋めて進む')){const el=app.querySelector(`[data-i="${empty}"]`);if(el)el.focus();return}
+      autofill();
+    }
     if(S.lot&&S.lot.tables.some(t=>t.seats.some(s=>s.pid!==null))){
       if(!await ask('入力内容で抽選をやり直します。\nこれまでの抽選結果は消えます。よろしいですか？','やり直す'))return;
     }
@@ -380,6 +407,8 @@ document.addEventListener('click',async e=>{
   if(a==='go')return go(+b.dataset.s);
   if(a==='cnt'){S.count=Math.max(1,Math.min(26,(parseInt(S.count)||0)+(+b.dataset.d)));document.getElementById('count').value=S.count;save();return}
   if(a==='seat'){const t=S.tables[+b.dataset.i];t.seats=Math.max(1,Math.min(99,(+t.seats||0)+(+b.dataset.d)));render();return}
+  if(a==='autofill'){const c=autofill();render();err(c?`空欄 ${c}人分 を自動で埋めました`:'空欄はありません');return}
+  if(a==='addp')return addPerson();
   if(a==='bulk'){const lines=document.getElementById('bulk').value.split(/\r?\n/).map(s=>s.split('\t')[0].trim()).filter(Boolean);
     lines.slice(0,S.names.length).forEach((n,i)=>S.names[i]=n);render();
     if(lines.length>S.names.length)err(`${lines.length}人分ありましたが、座席数の${S.names.length}人までを反映しました`);
